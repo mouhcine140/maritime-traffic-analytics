@@ -72,7 +72,7 @@ jobs:
             image="ghcr.io/${repository}-${service}:sha-${GITHUB_SHA}"
 
             docker tag "maritime-ci-${service}:latest" "$image"
-            docker push "$image"
+            docker push --platform linux/amd64 "$image"
           done
 
           docker logout ghcr.io
