@@ -137,5 +137,31 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(self.vessel_b["observed_seconds"], 0)
 
 
+    def test_navigation_state_conflicts(self):
+        data = pl.DataFrame({
+            "status": [5, 5, 5, 1, 1, 6, None, None],
+            "sog": [0.0, None, 5.0, 0.0, 0.0, 10.0, 8.0, 0.0],
+            "calculated_speed": [
+                0.0, 20.0, 5.0, 0.0,
+                10.0, 10.0, 8.0, 0.0
+            ]
+        })
+
+        states = data.select(
+            maritime_stats.navigation_state().alias("state")
+        )["state"].to_list()
+
+        self.assertEqual(states, [
+            "moored",
+            "unknown",
+            "unknown",
+            "anchored",
+            "unknown",
+            "unknown",
+            "moving",
+            "unknown"
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

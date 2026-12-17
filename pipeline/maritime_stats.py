@@ -11,6 +11,38 @@ MAX_GAP_SECONDS = 300
 MAX_SPEED_KNOTS = 60
 
 
+def navigation_state():
+    low_speed = (
+        pl.col("sog").is_null()
+        | (pl.col("sog") <= MOVING_THRESHOLD)
+    )
+
+    stationary = (
+        low_speed
+        & (pl.col("calculated_speed") <= MOVING_THRESHOLD)
+    )
+
+    return (
+        pl.when(pl.col("status") == 5)
+        .then(
+            pl.when(stationary)
+            .then(pl.lit("moored"))
+            .otherwise(pl.lit("unknown"))
+        )
+        .when(pl.col("status") == 1)
+        .then(
+            pl.when(stationary)
+            .then(pl.lit("anchored"))
+            .otherwise(pl.lit("unknown"))
+        )
+        .when(pl.col("status") == 6)
+        .then(pl.lit("unknown"))
+        .when(pl.col("sog") > MOVING_THRESHOLD)
+        .then(pl.lit("moving"))
+        .otherwise(pl.lit("unknown"))
+    )
+
+
 def calculate_statistics(input_path):
     data = pl.scan_parquet(input_path).sort(
         ["mmsi", "base_date_time"]
@@ -68,28 +100,15 @@ def calculate_statistics(input_path):
 
     usable = short_interval & plausible_distance
 
-    low_speed = (
-        pl.col("sog").is_null()
-        | (pl.col("sog") <= MOVING_THRESHOLD)
+    data = data.with_columns(
+        (
+            pl.col("distance_nm") * 3600
+            / pl.col("seconds")
+        ).alias("calculated_speed")
     )
 
     data = data.with_columns(
-        pl.when(pl.col("status") == 5)
-        .then(
-            pl.when(low_speed)
-            .then(pl.lit("moored"))
-            .otherwise(pl.lit("unknown"))
-        )
-        .when(pl.col("status") == 1)
-        .then(
-            pl.when(low_speed)
-            .then(pl.lit("anchored"))
-            .otherwise(pl.lit("unknown"))
-        )
-        .when(pl.col("sog") > MOVING_THRESHOLD)
-        .then(pl.lit("moving"))
-        .otherwise(pl.lit("unknown"))
-        .alias("state")
+        navigation_state().alias("state")
     )
 
     def duration(state):
