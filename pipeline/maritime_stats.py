@@ -1,0 +1,215 @@
+
+import json
+from pathlib import Path
+import polars as pl
+
+DATA_DIR = Path("data/processed")
+EARTH_RADIUS_KM = 6371.0
+KM_PER_NM = 1.852
+MOVING_THRESHOLD = 0.5
+MAX_GAP_SECONDS = 300
+MAX_SPEED_KNOTS = 60
+
+
+def calculate_statistics(input_path):
+    data = pl.scan_parquet(input_path).sort(
+        ["mmsi", "base_date_time"]
+    )
+
+    data = data.with_columns(
+        pl.col("base_date_time")
+        .shift(-1).over("mmsi").alias("next_time"),
+
+        pl.col("latitude")
+        .shift(-1).over("mmsi").alias("next_lat"),
+
+        pl.col("longitude")
+        .shift(-1).over("mmsi").alias("next_lon")
+    )
+
+    data = data.with_columns(
+        (pl.col("next_time") - pl.col("base_date_time"))
+        .dt.total_seconds().alias("seconds")
+    )
+
+    # Haversine distance entre position concecutives
+    lat1 = pl.col("latitude").radians()
+    lat2 = pl.col("next_lat").radians()
+
+    dlat = lat2 - lat1
+
+    dlon = (
+        pl.col("next_lon") - pl.col("longitude")
+    ).radians()
+
+    a = (
+        (dlat / 2).sin().pow(2)
+        + lat1.cos() * lat2.cos()
+        * (dlon / 2).sin().pow(2)
+    ).clip(0.0, 1.0)
+
+    data = data.with_columns(
+        (
+            2 * EARTH_RADIUS_KM * a.sqrt().arcsin()
+            / KM_PER_NM
+        ).alias("distance_nm")
+    )
+
+    short_interval = (
+        pl.col("seconds")
+        .is_between(1, MAX_GAP_SECONDS)
+        .fill_null(False)
+    )
+
+    plausible_distance = (
+        pl.col("distance_nm") * 3600
+        <= MAX_SPEED_KNOTS * pl.col("seconds")
+    ).fill_null(False)
+
+    usable = short_interval & plausible_distance
+
+    low_speed = (
+        pl.col("sog").is_null()
+        | (pl.col("sog") <= MOVING_THRESHOLD)
+    )
+
+    data = data.with_columns(
+        pl.when(pl.col("status") == 5)
+        .then(
+            pl.when(low_speed)
+            .then(pl.lit("moored"))
+            .otherwise(pl.lit("unknown"))
+        )
+        .when(pl.col("status") == 1)
+        .then(
+            pl.when(low_speed)
+            .then(pl.lit("anchored"))
+            .otherwise(pl.lit("unknown"))
+        )
+        .when(pl.col("sog") > MOVING_THRESHOLD)
+        .then(pl.lit("moving"))
+        .otherwise(pl.lit("unknown"))
+        .alias("state")
+    )
+
+    def duration(state):
+        return (
+            pl.when(usable & (pl.col("state") == state))
+            .then(pl.col("seconds"))
+            .otherwise(0)
+            .sum()
+            .alias(f"{state}_seconds")
+        )
+
+    vessels = data.group_by("mmsi").agg(
+        pl.col("vessel_name").drop_nulls().first(),
+        pl.len().alias("point_count"),
+
+        duration("moored"),
+        duration("moving"),
+        duration("anchored"),
+        duration("unknown"),
+
+        pl.when(usable)
+        .then(pl.col("seconds"))
+        .otherwise(0)
+        .sum()
+        .alias("observed_seconds"),
+
+        pl.when(usable)
+        .then(pl.col("distance_nm"))
+        .otherwise(0.0)
+        .sum()
+        .alias("distance_nm"),
+
+        pl.when(pl.col("seconds") > MAX_GAP_SECONDS)
+        .then(pl.col("seconds"))
+        .otherwise(0)
+        .sum()
+        .alias("excluded_gap_seconds"),
+
+        (short_interval & ~plausible_distance)
+        .sum()
+        .alias("rejected_segments")
+    ).collect(engine="streaming")
+
+    vessels = vessels.with_columns(
+        (pl.col("distance_nm") * KM_PER_NM)
+        .alias("distance_km")
+    )
+
+    vessels = vessels.sort("mmsi")
+
+    vessels.write_parquet(
+        DATA_DIR / "vessel_statistics.parquet"
+    )
+
+    quality = json.loads(
+        (DATA_DIR / "quality_report.json").read_text()
+    )
+
+    total_points = vessels["point_count"].sum()
+
+    if total_points != quality["valid_rows"]:
+        raise ValueError("Point count mismatch")
+
+    top5 = vessels.sort(
+        ["distance_nm", "mmsi"],
+        descending=[True, False]
+    ).head(5)
+
+    summary = {
+        "total_points": total_points,
+        "total_vessels": vessels.height,
+        "valid_percentage": quality["valid_percentage"],
+        "moored_hours": round(
+            vessels["moored_seconds"].sum() / 3600, 2
+        ),
+        "moving_hours": round(
+            vessels["moving_seconds"].sum() / 3600, 2
+        ),
+        "anchored_hours": round(
+            vessels["anchored_seconds"].sum() / 3600, 2
+        ),
+        "unknown_hours": round(
+            vessels["unknown_seconds"].sum() / 3600, 2
+        ),
+        "excluded_gap_hours": round(
+            vessels["excluded_gap_seconds"].sum() / 3600, 2
+        ),
+        "rejected_segments": vessels[
+            "rejected_segments"
+        ].sum(),
+        "total_distance_nm": round(
+            vessels["distance_nm"].sum(), 2
+        ),
+        "top5_distance": top5.select(
+            "mmsi",
+            "vessel_name",
+            "point_count",
+            pl.col("distance_nm").round(2),
+            pl.col("distance_km").round(2)
+        ).to_dicts()
+    }
+
+    (DATA_DIR / "summary.json").write_text(
+        json.dumps(summary, indent=2),
+        encoding="utf-8"
+    )
+
+    print("=== MARITIME STATISTICS ===")
+    print(json.dumps(summary, indent=2))
+
+    print("\n=== TOP 5 VESSELS ===")
+    print(top5.select(
+        "mmsi",
+        "vessel_name",
+        "distance_nm",
+        "point_count"
+    ))
+
+    return vessels
+
+
+if __name__ == "__main__":
+    calculate_statistics(DATA_DIR / "ais_cleaned.parquet")

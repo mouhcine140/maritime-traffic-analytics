@@ -1,0 +1,4 @@
+requests==2.34.2
+polars==2.2.0
+zstandard==0.26.0
+psycopg[binary]>=3.2,<4
