@@ -2,13 +2,14 @@
 import json
 from pathlib import Path
 import polars as pl
-
+from datetime import date
 
 INPUT_PATH = Path("data/raw/ais-2025-01-08.csv.zst")
 OUTPUT_DIR = Path("data/processed")
 
 
-def clean_data(input_path):
+def clean_data(input_path, dataset_date):
+    expected_date = date.fromisoformat(dataset_date)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     raw = pl.scan_csv(input_path, infer_schema=False)
@@ -33,6 +34,7 @@ def clean_data(input_path):
         pl.col("mmsi").str.contains(r"^[0-9]{9}$")
         & (pl.col("mmsi") != "000000000")
         & pl.col("base_date_time").is_not_null()
+        & (pl.col("base_date_time").dt.date() == expected_date)
         & pl.col("longitude").is_finite()
         & pl.col("longitude").is_between(-180, 180)
         & pl.col("latitude").is_finite()
@@ -82,7 +84,8 @@ def clean_data(input_path):
     valid_rows = summary["rows"]
 
     quality = {
-        "total_rows": total,
+    "dataset_date": expected_date.isoformat(),
+    "total_rows": total,
         "invalid_core_rows": total - counts["valid"],
         "duplicate_key_rows": counts["valid"] - valid_rows,
         "valid_rows": valid_rows,
@@ -111,4 +114,4 @@ def clean_data(input_path):
 
 
 if __name__ == "__main__":
-    clean_data(INPUT_PATH)
+    clean_data(INPUT_PATH, "2025-01-08")

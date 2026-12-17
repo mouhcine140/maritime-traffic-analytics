@@ -61,10 +61,16 @@ def copy_parquet(cursor, source, table, columns):
     print(f"{table}: loaded")
 
 
-def load_data(dataset_date="2025-01-08"):
+def load_data(dataset_date=None):
     quality = json.loads(
         (DATA_DIR / "quality_report.json").read_text()
     )
+
+    if dataset_date is None:
+        dataset_date = quality["dataset_date"]
+
+    if dataset_date != quality["dataset_date"]:
+        raise ValueError("Dataset date mismatch")
 
     with psycopg.connect(
         host=os.getenv("DB_HOST", "db"),

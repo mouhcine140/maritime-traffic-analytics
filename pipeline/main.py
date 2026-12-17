@@ -26,7 +26,7 @@ def run_pipeline():
     raw_path = download_ais(dataset_date)
 
     print("\n[2/4] TRANSFORMATION")
-    cleaned_path = clean_data(raw_path)
+    cleaned_path = clean_data(raw_path, dataset_date)
 
     print("\n[3/4] STATISTICS")
     calculate_statistics(cleaned_path)

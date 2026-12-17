@@ -8,6 +8,7 @@ from unittest.mock import patch
 import polars as pl
 from pipeline import transformation
 from pipeline import maritime_stats
+from pipeline import storage
 
 
 class TestPipeline(unittest.TestCase):
@@ -56,7 +57,9 @@ class TestPipeline(unittest.TestCase):
             writer.writerows(reversed(rows))
 
         with patch.object(transformation, "OUTPUT_DIR", folder):
-            cleaned_path = transformation.clean_data(source)
+            cleaned_path = transformation.clean_data(
+                source, "2025-01-08"
+            )
 
         cls.cleaned = pl.read_parquet(cleaned_path)
 
@@ -161,6 +164,51 @@ class TestPipeline(unittest.TestCase):
             "moving",
             "unknown"
         ])
+
+    def test_dataset_date_filter(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / "dates.csv"
+
+            source.write_text(
+                "mmsi,base_date_time,longitude,latitude,"
+                "sog,status,vessel_name\n"
+                "111000111,2025-01-08 12:00:00,0,0,0,5,VESSEL A\n"
+                "111000111,2025-01-09 12:00:00,0,0,0,5,VESSEL A\n"
+            )
+
+            with patch.object(transformation, "OUTPUT_DIR", folder):
+                cleaned_path = transformation.clean_data(
+                    source, "2025-01-08"
+                )
+
+            cleaned = pl.read_parquet(cleaned_path)
+            quality = json.loads(
+                (folder / "quality_report.json").read_text()
+            )
+
+            self.assertEqual(cleaned.height, 1)
+            self.assertEqual(quality["invalid_core_rows"], 1)
+            self.assertEqual(quality["dataset_date"], "2025-01-08")
+            self.assertEqual(quality["valid_percentage"], 50.0)
+
+    def test_storage_date_mismatch(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+
+            (folder / "quality_report.json").write_text(
+                json.dumps({"dataset_date": "2025-01-08"})
+            )
+
+            with patch.object(storage, "DATA_DIR", folder):
+                with patch.object(storage.psycopg, "connect") as connect:
+                    with self.assertRaisesRegex(
+                        ValueError, "Dataset date mismatch"
+                    ):
+                        storage.load_data("2025-01-09")
+
+                    connect.assert_not_called()
+
 
 
 if __name__ == "__main__":
