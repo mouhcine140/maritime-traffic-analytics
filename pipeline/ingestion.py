@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from time import sleep
 
@@ -81,4 +82,4 @@ def download_ais(date="2025-01-08"):
 
 
 if __name__ == "__main__":
-    download_ais()
+    download_ais(os.getenv("AIS_DATE", "2025-01-08"))

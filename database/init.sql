@@ -11,8 +11,12 @@ CREATE TABLE IF NOT EXISTS ais_positions (
     PRIMARY KEY (mmsi, base_date_time)
 );
 
+CREATE INDEX IF NOT EXISTS ais_positions_date_idx
+    ON ais_positions (base_date_time);
+
 CREATE TABLE IF NOT EXISTS vessel_statistics (
-    mmsi VARCHAR(9) PRIMARY KEY,
+    dataset_date DATE NOT NULL,
+    mmsi VARCHAR(9) NOT NULL,
     vessel_name TEXT,
     point_count BIGINT NOT NULL,
     moored_seconds BIGINT NOT NULL,
@@ -23,7 +27,8 @@ CREATE TABLE IF NOT EXISTS vessel_statistics (
     distance_nm DOUBLE PRECISION NOT NULL,
     distance_km DOUBLE PRECISION NOT NULL,
     excluded_gap_seconds BIGINT NOT NULL,
-    rejected_segments BIGINT NOT NULL
+    rejected_segments BIGINT NOT NULL,
+    PRIMARY KEY (dataset_date, mmsi)
 );
 
 CREATE TABLE IF NOT EXISTS data_quality (

@@ -13,7 +13,7 @@ permissions:
 jobs:
   build-test-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     env:
       COMPOSE_PROJECT_NAME: maritime-ci
@@ -48,7 +48,7 @@ jobs:
 
       - name: Deploy validation environment
         run: |
-          docker compose up -d --no-build --wait --wait-timeout 300
+          docker compose up -d --no-build --wait --wait-timeout 600
 
       - name: Run API smoke tests
         run: python tests/smoke_api.py

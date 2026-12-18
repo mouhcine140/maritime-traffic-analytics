@@ -1,16 +1,17 @@
 
 import json
+import os
 from pathlib import Path
 import polars as pl
 from datetime import date
 
-INPUT_PATH = Path("data/raw/ais-2025-01-08.csv.zst")
 OUTPUT_DIR = Path("data/processed")
 
 
 def clean_data(input_path, dataset_date):
     expected_date = date.fromisoformat(dataset_date)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir = OUTPUT_DIR / expected_date.isoformat()
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     raw = pl.scan_csv(input_path, infer_schema=False)
 
@@ -66,7 +67,7 @@ def clean_data(input_path, dataset_date):
         keep="first"
     )
 
-    output_path = OUTPUT_DIR / "ais_cleaned.parquet"
+    output_path = output_dir / "ais_cleaned.parquet"
 
     cleaned.sink_parquet(
         output_path,
@@ -84,8 +85,8 @@ def clean_data(input_path, dataset_date):
     valid_rows = summary["rows"]
 
     quality = {
-    "dataset_date": expected_date.isoformat(),
-    "total_rows": total,
+        "dataset_date": expected_date.isoformat(),
+        "total_rows": total,
         "invalid_core_rows": total - counts["valid"],
         "duplicate_key_rows": counts["valid"] - valid_rows,
         "valid_rows": valid_rows,
@@ -97,7 +98,7 @@ def clean_data(input_path, dataset_date):
         "missing_status": summary["missing_status"]
     }
 
-    quality_path = OUTPUT_DIR / "quality_report.json"
+    quality_path = output_dir / "quality_report.json"
 
     quality_path.write_text(
         json.dumps(quality, indent=2),
@@ -114,4 +115,5 @@ def clean_data(input_path, dataset_date):
 
 
 if __name__ == "__main__":
-    clean_data(INPUT_PATH, "2025-01-08")
+    dataset_date = os.getenv("AIS_DATE", "2025-01-08")
+    clean_data(Path("data/raw") / f"ais-{dataset_date}.csv.zst", dataset_date)

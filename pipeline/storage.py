@@ -1,8 +1,10 @@
 
 import json
 import os
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 import polars as pl
 import psycopg
 
@@ -20,6 +22,7 @@ POSITION_COLUMNS = [
 ]
 
 STATISTICS_COLUMNS = [
+    "dataset_date",
     "mmsi",
     "vessel_name",
     "point_count",
@@ -41,10 +44,13 @@ def copy_parquet(cursor, source, table, columns):
     with TemporaryDirectory() as directory:
         csv_path = Path(directory) / "import.csv"
 
+        export_start = perf_counter()
         pl.scan_parquet(source).select(columns).sink_csv(
             csv_path,
             datetime_format="%Y-%m-%d %H:%M:%S%:z"
         )
+
+        print(f"[TIMING] {table} CSV export: {perf_counter() - export_start:.2f} seconds")
 
         column_names = ", ".join(columns)
 
@@ -53,24 +59,31 @@ def copy_parquet(cursor, source, table, columns):
             "FROM STDIN WITH (FORMAT CSV, HEADER TRUE)"
         )
 
+        copy_start = perf_counter()
         with cursor.copy(query) as copy:
             with csv_path.open("rb") as file:
                 while chunk := file.read(1024 * 1024):
                     copy.write(chunk)
 
+        print(f"[TIMING] {table} COPY: {perf_counter() - copy_start:.2f} seconds")
+
     print(f"{table}: loaded")
 
 
 def load_data(dataset_date=None):
+    dataset_date = dataset_date or os.getenv("AIS_DATE", "2025-01-08")
+    day = date.fromisoformat(dataset_date)
+    if day.year != 2025:
+        raise ValueError("Only 2025 AIS datasets are supported")
+    output_dir = DATA_DIR / day.isoformat()
     quality = json.loads(
-        (DATA_DIR / "quality_report.json").read_text()
+        (output_dir / "quality_report.json").read_text()
     )
-
-    if dataset_date is None:
-        dataset_date = quality["dataset_date"]
-
     if dataset_date != quality["dataset_date"]:
         raise ValueError("Dataset date mismatch")
+
+    start = datetime.combine(day, time.min, tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
 
     with psycopg.connect(
         host=os.getenv("DB_HOST", "db"),
@@ -82,27 +95,38 @@ def load_data(dataset_date=None):
 
         with connection.cursor() as cursor:
 
+            delete_start = perf_counter()
+            # Replace only the selected day, within one transaction.
             cursor.execute("""
-                TRUNCATE TABLE
-                    ais_positions,
-                    vessel_statistics,
-                    data_quality
-            """)
+                DELETE FROM ais_positions
+                WHERE base_date_time >= %s AND base_date_time < %s
+            """, (start, end))
+            cursor.execute(
+                "DELETE FROM vessel_statistics WHERE dataset_date = %s",
+                (day,)
+            )
+            cursor.execute(
+                "DELETE FROM data_quality WHERE dataset_date = %s",
+                (day,)
+            )
+
+            print(f"[TIMING] delete selected day: {perf_counter() - delete_start:.2f} seconds")
 
             copy_parquet(
                 cursor,
-                DATA_DIR / "ais_cleaned.parquet",
+                output_dir / "ais_cleaned.parquet",
                 "ais_positions",
                 POSITION_COLUMNS
             )
 
             copy_parquet(
                 cursor,
-                DATA_DIR / "vessel_statistics.parquet",
+                output_dir / "vessel_statistics.parquet",
                 "vessel_statistics",
                 STATISTICS_COLUMNS
             )
 
+            validation_start = perf_counter()
             cursor.execute("""
                 INSERT INTO data_quality (
                     dataset_date,
@@ -129,14 +153,17 @@ def load_data(dataset_date=None):
             """, {"dataset_date": dataset_date, **quality})
 
             cursor.execute(
-                "SELECT COUNT(*) FROM ais_positions"
+                "SELECT COUNT(*) FROM ais_positions "
+                "WHERE base_date_time >= %s AND base_date_time < %s",
+                (start, end)
             )
             positions = cursor.fetchone()[0]
 
             cursor.execute("""
-                SELECT COUNT(*), SUM(point_count)
+                SELECT COUNT(*), COALESCE(SUM(point_count), 0)
                 FROM vessel_statistics
-            """)
+                WHERE dataset_date = %s
+            """, (day,))
             vessels, points = cursor.fetchone()
 
             if (
@@ -145,6 +172,12 @@ def load_data(dataset_date=None):
                 or points != positions
             ):
                 raise ValueError("Database count mismatch")
+
+            print(f"[TIMING] quality insert and validation: {perf_counter() - validation_start:.2f} seconds")
+
+        commit_start = perf_counter()
+
+    print(f"[TIMING] commit and connection close: {perf_counter() - commit_start:.2f} seconds")
 
     print("\n=== DATABASE IMPORT ===")
     print(f"Positions loaded: {positions:,}")

@@ -44,6 +44,24 @@ def run_tests():
 
     print("PASS: Summary and data quality")
 
+    datasets = get_json("/api/datasets")
+    assert datasets
+    dates = [item["dataset_date"] for item in datasets]
+    assert dates == sorted(set(dates))
+    assert summary["dataset_date"] == dates[-1]
+
+    period = f"?start_date={dates[0]}&end_date={dates[-1]}"
+    combined = get_json("/api/stats/summary" + period)
+    combined_quality = get_json("/api/stats/quality" + period)
+    assert combined["loaded_days"] == len(dates)
+    assert combined["total_points"] == sum(item["valid_rows"] for item in datasets)
+    assert combined["total_vessels"] == combined_quality["unique_vessels"]
+    assert combined["total_vessels"] <= sum(item["unique_vessels"] for item in datasets)
+    assert combined["total_points"] == combined_quality["valid_rows"]
+    check_error("/api/stats/summary?start_date=2026-01-01", 422)
+    check_error("/api/stats/summary?start_date=2025-02-01&end_date=2025-01-01", 422)
+    print("PASS: Dataset history and period filters")
+
     top = get_json("/api/stats/top-distance")
 
     assert len(top) == min(5, summary["total_vessels"])

@@ -1,13 +1,14 @@
 
 import csv
 import io
+import os
 from collections import Counter
 from pathlib import Path
 
 import zstandard as zstd
 
 
-FILE_PATH = Path("data/raw/ais-2025-01-08.csv.zst")
+FILE_PATH = Path("data/raw") / f"ais-{os.getenv('AIS_DATE', '2025-01-08')}.csv.zst"
 
 
 def explore_data(path):

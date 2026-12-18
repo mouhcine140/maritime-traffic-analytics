@@ -1,13 +1,3 @@
-
-#!/bin/sh
-
-(
-    set -eu
-
-    psql -X -v ON_ERROR_STOP=1 \
-        --username "$POSTGRES_USER" \
-        --dbname "$POSTGRES_DB" <<'SQL'
-
 \getenv api_password POSTGRES_API_PASSWORD
 
 SELECT 'CREATE ROLE maritime_api LOGIN'
@@ -26,6 +16,3 @@ GRANT SELECT ON
     vessel_statistics,
     data_quality
 TO maritime_api;
-
-SQL
-)

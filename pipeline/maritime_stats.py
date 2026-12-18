@@ -1,5 +1,7 @@
 
 import json
+import os
+from datetime import date
 from pathlib import Path
 import polars as pl
 
@@ -44,6 +46,11 @@ def navigation_state():
 
 
 def calculate_statistics(input_path):
+    output_dir = Path(input_path).parent
+    quality = json.loads(
+        (output_dir / "quality_report.json").read_text()
+    )
+
     data = pl.scan_parquet(input_path).sort(
         ["mmsi", "base_date_time"]
     )
@@ -159,18 +166,16 @@ def calculate_statistics(input_path):
 
     vessels = vessels.sort("mmsi")
 
-    vessels.write_parquet(
-        DATA_DIR / "vessel_statistics.parquet"
-    )
-
-    quality = json.loads(
-        (DATA_DIR / "quality_report.json").read_text()
-    )
 
     total_points = vessels["point_count"].sum()
 
     if total_points != quality["valid_rows"]:
         raise ValueError("Point count mismatch")
+
+    vessels = vessels.with_columns(
+        pl.lit(date.fromisoformat(quality["dataset_date"])).alias("dataset_date")
+    )
+    vessels.write_parquet(output_dir / "vessel_statistics.parquet")
 
     top5 = vessels.sort(
         ["distance_nm", "mmsi"],
@@ -178,6 +183,7 @@ def calculate_statistics(input_path):
     ).head(5)
 
     summary = {
+        "dataset_date": quality["dataset_date"],
         "total_points": total_points,
         "total_vessels": vessels.height,
         "valid_percentage": quality["valid_percentage"],
@@ -211,7 +217,7 @@ def calculate_statistics(input_path):
         ).to_dicts()
     }
 
-    (DATA_DIR / "summary.json").write_text(
+    (output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2),
         encoding="utf-8"
     )
@@ -231,4 +237,5 @@ def calculate_statistics(input_path):
 
 
 if __name__ == "__main__":
-    calculate_statistics(DATA_DIR / "ais_cleaned.parquet")
+    dataset_date = os.getenv("AIS_DATE", "2025-01-08")
+    calculate_statistics(DATA_DIR / dataset_date / "ais_cleaned.parquet")

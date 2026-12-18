@@ -64,13 +64,10 @@ class TestPipeline(unittest.TestCase):
         cls.cleaned = pl.read_parquet(cleaned_path)
 
         cls.quality = json.loads(
-            (folder / "quality_report.json").read_text()
+            (folder / "2025-01-08" / "quality_report.json").read_text()
         )
 
-        with patch.object(maritime_stats, "DATA_DIR", folder):
-            cls.statistics = (
-                maritime_stats.calculate_statistics(cleaned_path)
-            )
+        cls.statistics = maritime_stats.calculate_statistics(cleaned_path)
 
         cls.vessel_a = cls.statistics.filter(
             pl.col("mmsi") == "111000111"
@@ -184,7 +181,7 @@ class TestPipeline(unittest.TestCase):
 
             cleaned = pl.read_parquet(cleaned_path)
             quality = json.loads(
-                (folder / "quality_report.json").read_text()
+                (folder / "2025-01-08" / "quality_report.json").read_text()
             )
 
             self.assertEqual(cleaned.height, 1)
@@ -196,7 +193,8 @@ class TestPipeline(unittest.TestCase):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
 
-            (folder / "quality_report.json").write_text(
+            (folder / "2025-01-09").mkdir()
+            (folder / "2025-01-09" / "quality_report.json").write_text(
                 json.dumps({"dataset_date": "2025-01-08"})
             )
 
