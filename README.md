@@ -85,3 +85,20 @@ Une partie des durées reste classée comme inconnue. Les intervalles trop longs
 ## Remarques
 
 Le projet utilise une configuration de développement local. La version 1.1 modifie le schéma de la base : si une base de la version 1.0 existe déjà, il faut prévoir une migration ou utiliser un nouveau volume, sans supprimer les anciennes données.
+
+## Bonus : Dashboard interactif
+
+J'ai ajouté un dashboard avec Streamlit pour faciliter
+la consultation des résultats du pipeline.
+
+Il permet de sélectionner une période, de consulter les
+statistiques maritimes et de visualiser les positions GPS
+des navires sur une carte.
+
+Le dashboard utilise l'API REST existante.
+
+Pour lancer le projet avec le dashboard :
+
+    docker compose --profile dashboard up -d --build
+
+Le dashboard est accessible sur http://localhost:8501.

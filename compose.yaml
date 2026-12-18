@@ -68,6 +68,19 @@ services:
       timeout: 5s
       retries: 5
 
+  dashboard:
+    build: ./dashboard
+    profiles:
+      - dashboard
+    environment:
+      API_URL: http://gateway
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+
 volumes:
   postgres_data:
   pipeline_data:
