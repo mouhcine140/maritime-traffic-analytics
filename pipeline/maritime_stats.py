@@ -8,9 +8,9 @@ import polars as pl
 DATA_DIR = Path("data/processed")
 EARTH_RADIUS_KM = 6371.0
 KM_PER_NM = 1.852
-# Seuil choisi pour distinguer les faibles déplacements.
+# choisi pour distinguer les faibles déplacements.
 MOVING_THRESHOLD = 0.5
-# Au-delà de 5 minutes, on ne suppose pas une activité continue.
+# Au dela de 5 minutes, on ne suppose pas une activité continue.
 MAX_GAP_SECONDS = 300
 # Filtre heuristique des déplacements GPS peu plausibles.
 MAX_SPEED_KNOTS = 60
