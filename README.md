@@ -1,4 +1,5 @@
 # Maritime Traffic Analytics
+[![CI/CD](https://github.com/mouhcine140/maritime-traffic-analytics/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/mouhcine140/maritime-traffic-analytics/actions/workflows/ci-cd.yml)
 
 ## Présentation
 
