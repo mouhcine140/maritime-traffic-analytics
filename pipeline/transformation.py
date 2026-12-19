@@ -9,10 +9,12 @@ OUTPUT_DIR = Path("data/processed")
 
 
 def clean_data(input_path, dataset_date):
+    """Nettoie les positions AIS et produit un rapport de qualité."""
     expected_date = date.fromisoformat(dataset_date)
     output_dir = OUTPUT_DIR / expected_date.isoformat()
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    # Lecture lazy pour éviter de charger tout le CSV en mémoire.
     raw = pl.scan_csv(input_path, infer_schema=False)
 
     data = raw.select(
@@ -31,6 +33,7 @@ def clean_data(input_path, dataset_date):
         pl.col("vessel_name").str.strip_chars()
     )
 
+    # La date, l'identifiant et les coordonnées sont indispensables.
     valid = (
         pl.col("mmsi").str.contains(r"^[0-9]{9}$")
         & (pl.col("mmsi") != "000000000")
@@ -47,6 +50,9 @@ def clean_data(input_path, dataset_date):
         valid.sum().alias("valid")
     ).collect(engine="streaming").row(0, named=True)
 
+    # Une vitesse ou un statut invalide ne justifie pas la perte
+    # d'une position GPS exploitable.
+    # En AIS, 102.3 représente une vitesse indisponible.
     cleaned = data.filter(valid).with_columns(
         pl.when(
             pl.col("sog").is_finite()
@@ -62,6 +68,7 @@ def clean_data(input_path, dataset_date):
         .alias("status")
     )
 
+    # Une seule position par navire et par horodatage.
     cleaned = cleaned.unique(
         subset=["mmsi", "base_date_time"],
         keep="first"

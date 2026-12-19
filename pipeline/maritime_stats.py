@@ -8,17 +8,23 @@ import polars as pl
 DATA_DIR = Path("data/processed")
 EARTH_RADIUS_KM = 6371.0
 KM_PER_NM = 1.852
+# Seuil choisi pour distinguer les faibles déplacements.
 MOVING_THRESHOLD = 0.5
+# Au-delà de 5 minutes, on ne suppose pas une activité continue.
 MAX_GAP_SECONDS = 300
+# Filtre heuristique des déplacements GPS peu plausibles.
 MAX_SPEED_KNOTS = 60
 
 
 def navigation_state():
+    """Classe un segment selon le statut AIS et les vitesses."""
+    # Un navire immobile ne se trouve pas forcément à quai.
     low_speed = (
         pl.col("sog").is_null()
         | (pl.col("sog") <= MOVING_THRESHOLD)
     )
 
+    # La vitesse GPS permet de confirmer un faible déplacement.
     stationary = (
         low_speed
         & (pl.col("calculated_speed") <= MOVING_THRESHOLD)
@@ -37,6 +43,7 @@ def navigation_state():
             .then(pl.lit("anchored"))
             .otherwise(pl.lit("unknown"))
         )
+        # Un navire échoué ne doit pas être considéré à quai.
         .when(pl.col("status") == 6)
         .then(pl.lit("unknown"))
         .when(pl.col("sog") > MOVING_THRESHOLD)
@@ -46,6 +53,7 @@ def navigation_state():
 
 
 def calculate_statistics(input_path):
+    """Calcule les statistiques par navire sur une journée."""
     output_dir = Path(input_path).parent
     quality = json.loads(
         (output_dir / "quality_report.json").read_text()
@@ -71,7 +79,7 @@ def calculate_statistics(input_path):
         .dt.total_seconds().alias("seconds")
     )
 
-    # Haversine distance entre position concecutives
+    # Haversine estime la distance entre deux positions GPS.
     lat1 = pl.col("latitude").radians()
     lat2 = pl.col("next_lat").radians()
 
@@ -105,6 +113,7 @@ def calculate_statistics(input_path):
         <= MAX_SPEED_KNOTS * pl.col("seconds")
     ).fill_null(False)
 
+    # Seuls les segments courts et plausibles alimentent les KPI.
     usable = short_interval & plausible_distance
 
     data = data.with_columns(
