@@ -1,4 +1,3 @@
-
 services:
   db:
     image: postgres:16
@@ -70,16 +69,16 @@ services:
 
   dashboard:
     build: ./dashboard
-    profiles:
-      - dashboard
     environment:
       API_URL: http://gateway
-    ports:
-      - "127.0.0.1:8501:8501"
     depends_on:
       gateway:
         condition: service_healthy
-
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/dashboard/_stcore/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:
