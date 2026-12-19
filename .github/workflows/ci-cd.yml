@@ -34,7 +34,7 @@ jobs:
           pip install -r api/requirements.txt
 
       - name: Check Python syntax
-        run: python -m compileall pipeline api tests
+        run: python -m compileall pipeline api dashboard tests
 
       - name: Run automated tests
         run: |
@@ -53,6 +53,12 @@ jobs:
       - name: Run API smoke tests
         run: python tests/smoke_api.py
 
+      - name: Run dashboard smoke tests
+        run: |
+          test "$(curl -fsS http://localhost:8080/dashboard/_stcore/health)" = "ok"
+          curl -fsS -o /dev/null http://localhost:8080/dashboard/
+          echo "Dashboard gateway checks passed"
+
       - name: Verify database permissions
         run: |
           docker compose exec -T api \
@@ -68,7 +74,7 @@ jobs:
 
           repository=$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
 
-          for service in api pipeline; do
+          for service in api pipeline dashboard; do
             image="ghcr.io/${repository}-${service}:sha-${GITHUB_SHA}"
 
             docker tag "maritime-ci-${service}:latest" "$image"
