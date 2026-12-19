@@ -47,7 +47,7 @@ def period_info(period):
     }
 
 
-# Aggregate daily statistics per MMSI, not per row or per day.
+# stat d'agregation journaliere par MMSI, pas par ranger ou jour .
 VESSEL_AGGREGATION = """
     SELECT mmsi,
         (array_agg(vessel_name ORDER BY dataset_date DESC)
